@@ -1,0 +1,7 @@
+anthropic>=2.20
+mcp>=1.30
+pydantic>=2.14
+python-dotenv>=1.2
+requests>=2.34
+openai>=3.67
+google-genai>=3.9
