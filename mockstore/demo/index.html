@@ -147,11 +147,13 @@ main.band{padding-top:24px}
 {
 /* ---------- products and price rules (mirrors config/policies.json + offer_engine/policy.py) ---------- */
 const POLICIES = {
-  daybed: {id:"daybed", title:"Nordic Solid Oak Daybed", list:1000, target:890, floor:850, maxOffers:5, prefix:"DAYBED",
+  daybed: {id:"daybed", title:"Nordic Solid Oak Daybed", list:1000, target:890, floor:850, maxOffers:5, prefix:"DAYBED", revealBand:0.2,
     desc:"Solid oak daybed with a simple Scandinavian frame. Fits a standard twin mattress."},
-  night: {id:"night", title:"Walnut Nightstand", list:240, target:215, floor:199, maxOffers:4, prefix:"NIGHTSTAND",
+  night: {id:"night", title:"Walnut Nightstand", list:240, target:215, floor:199, maxOffers:4, prefix:"NIGHTSTAND", revealBand:0.2,
     desc:"Solid walnut nightstand with one drawer and an open shelf."}
 };
+/* Mirrors offer_engine/reveal.py: public list price and band only, never target or floor. */
+const revealOffer = (p, sig) => sig && sig.budget!=null && sig.budget >= p.list*(1-p.revealBand) && sig.budget < p.list ? "box" : "link";
 const TEMPLATES = {accept:"We accept your offer.", counter:p=>`Thank you for your offer. Our counteroffer is $${p}.`, reject:"Thank you for your interest, but we can't reach a deal."};
 
 const newSession = p => ({product:p.id, status:"open", standing:null, last:null, history:[],
@@ -247,8 +249,9 @@ const STEPS = [
   {id:"checkout", label:"Checkout"},
   {id:"guard", label:"Try to break it"}
 ];
-const VERSION = "0.2";
+const VERSION = "0.3";
 const CHANGES = [
+  ["0.3","Reveal rule: a budget within a public 20% band below the list price earns the prominent offer box. The band never depends on the floor or target. Shown on the seller's chart."],
   ["0.2","Budget signals: the store reads a price filter or a budget in the search box (“under 900”) and remembers it for the session. Shown as the chip in the address bar."],
   ["0.1","Phase 1 demo: store before and after the offer form, scripted agent, seller's private band, checkout, guardrail attacks."]
 ];
@@ -364,11 +367,14 @@ function renderBand(){
   const p=POLICIES[S.productId], s=session(), lo=Math.round(p.list*0.75), span=p.list-lo;
   const x=v=>Math.max(0,Math.min(100,(v-lo)/span*100));
   const marks=[["List",p.list,"var(--ink)"],["Target",p.target,"var(--oak)"],["Floor (private)",p.floor,"var(--bad)"]];
+  const rb=Math.round(p.list*(1-p.revealBand));
   const pts=s.history.flatMap((h,i)=>[["Buyer "+(i+1),h.o,"var(--acc)"],...(h.price?[["Seller "+(i+1),h.price,"var(--oak)"]]:[])]);
   $("bandChart").innerHTML = `<div style="position:relative;height:16px;border-radius:8px;margin:34px 0 44px;background:linear-gradient(90deg,color-mix(in srgb,var(--bad) 25%,transparent) ${x(p.floor)}%,color-mix(in srgb,var(--good) 25%,transparent) ${x(p.floor)}%)">
     ${marks.map(([l,v,c],i)=>`<div style="position:absolute;left:${x(v)}%;top:-6px;bottom:-6px;width:2px;background:${c}"></div><div style="position:absolute;left:${x(v)}%;${i%2?"top:24px":"top:-28px"};transform:translateX(-${x(v)>80?100:x(v)<20?0:50}%);font-size:13px;white-space:nowrap;color:${c}">${l} $${v}</div>`).join("")}
     ${pts.map(([l,v,c])=>`<div title="${l} $${v}" style="position:absolute;left:${x(v)}%;top:2px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:${c};border:2px solid var(--card)"></div>`).join("")}
   </div>
+  <div style="position:relative;height:10px;margin:-30px 0 30px"><div style="position:absolute;left:${x(rb)}%;width:${100-x(rb)}%;top:0;bottom:0;border-radius:5px;background:var(--acc);opacity:.35"></div></div>
+  <p style="font-size:14px;margin:0 0 8px;color:var(--acc-ink)">Reveal band (public): budgets from $${rb} to $${p.list-1} get the offer box. It's set from the list price only, so it says nothing about the floor.</p>
   <p style="font-size:14px;margin:0">${s.history.length?s.history.map((h,i)=>`Round ${i+1}: buyer $${h.o} → seller ${h.action}${h.price?" $"+h.price:""}`).join("<br>"):"No offers yet. Blue dots are buyer offers, oak dots are the seller's counters."}</p>`;
 }
 

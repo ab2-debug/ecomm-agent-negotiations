@@ -24,6 +24,8 @@ class ProductPolicy:
     max_offers: int = 5
     code_prefix: str = "DEAL"
     listing: dict | None = None  # public product facts the seller may state
+    # Public: a budget within this fraction below list price reveals the offer box.
+    reveal_band: float = 0.2
 
     def __post_init__(self):
         if not 0 < self.floor_price <= self.target_price <= self.list_price:
@@ -31,11 +33,14 @@ class ProductPolicy:
                 f"{self.product_id}: need 0 < floor <= target <= list price")
         if self.max_offers < 1:
             raise ValueError(f"{self.product_id}: max_offers must be at least 1")
+        if not 0 < self.reveal_band < 1:
+            raise ValueError(f"{self.product_id}: reveal_band must be between 0 and 1")
 
     def public_terms(self):
         """What a buyer may see. Never includes the target or the floor."""
         return {"product_id": self.product_id, "title": self.title,
-                "list_price": self.list_price, "max_offers": self.max_offers}
+                "list_price": self.list_price, "max_offers": self.max_offers,
+                "reveal_band": self.reveal_band}
 
 
 def _resolve_id(raw):
