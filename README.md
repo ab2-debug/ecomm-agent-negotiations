@@ -36,15 +36,24 @@ The LLMs propose moves; plain Python decides whether those moves are allowed.
 | `offer_engine/discounts.py` | Single-use discount codes (simulated unless `LIVE=1`) |
 | `offer_engine/service.py` | `OfferService`: `open`, `submit`, `finalize` |
 | `config/policies.json` | Products open to negotiation: list, target and floor price, offer limit |
+| `offer_engine/reveal.py` | When to show the offer form: reveal band, recovering filtered-out products, 20% holdout |
+| `web/signals.py` | Budget signals from a price filter, site search or price sort |
+| `web/markup.py` | Product page `<head>` tags: offer link and structured data (list price only) |
 | `channels/mcp_server.py` | Seller MCP server (`open_negotiation`, `submit_offer`, `finalize_deal`) |
 | `run_negotiation.py` | Entry point: request → product → negotiation → checkout link |
 | `buyer_llm.py` | Buyer agent: reads the request, picks a product, makes offers |
 | `agent_llm.py` | Shared Claude calls, move validation, message filtering |
 | `shopify_checkout.py` | Shopify UCP calls: catalog search, cart, checkout |
 | `evaluation/` | Compares Claude, OpenAI and Gemini models as negotiators |
-| `test_negotiation.py`, `test_offer_engine.py`, `test_evaluation.py` | Offline tests, no network or keys needed |
+| `test_*.py` | Offline tests, no network or keys needed |
 | `scripts/` | Manual scripts that call a real Shopify store |
 | `mockstore/demo/index.html` | Step-by-step demo of a fake store before and after the offer form (open in a browser; no server needed) |
+
+## When the offer form appears
+
+Every product page shows a quiet one-line "Make an offer" link. A visitor who has told the store a budget (a price filter, or "under 900" in the search box) gets the full offer box, but only if that budget is within the product's public `reveal_band` below the list price (default 20%). The rule uses the list price only, never the target or floor, so a bot can't find the floor by probing filters. Signals change what's shown, never the price.
+
+A stable 20% of visitors are a holdout group that only ever sees the quiet link. Every reveal is logged with its group, so treatment vs. holdout measures the real lift.
 
 ## Adding a product
 
@@ -53,7 +62,7 @@ Add an entry to `config/policies.json`:
 ```json
 {"product_id": "gid://shopify/Product/123", "title": "Walnut Nightstand",
  "list_price": 240, "target_price": 215, "floor_price": 199,
- "max_offers": 4, "code_prefix": "NIGHTSTAND",
+ "max_offers": 4, "code_prefix": "NIGHTSTAND", "reveal_band": 0.2,
  "listing": {"title": "Walnut Nightstand", "description": "..."}}
 ```
 
@@ -115,7 +124,7 @@ Options: `--models` (IDs, or a tier `everyday` / `flagship`), `--parts decisions
 ## Tests
 
 ```bash
-python -m unittest test_negotiation test_offer_engine test_evaluation -v
+python -m unittest test_negotiation test_offer_engine test_evaluation test_signals test_reveal test_markup -v
 ```
 
 These replace the LLMs with scripted, hostile ones to check the guardrails. They need no network access and no keys.
