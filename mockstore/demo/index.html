@@ -51,10 +51,15 @@ main.band{padding-top:24px}
 .browser{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 18px 40px -24px rgb(0 0 0/.35)}
 .chrome{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line)}
 .dots{display:flex;gap:6px}.dots i{width:11px;height:11px;border-radius:50%;background:var(--line)}
+.sig{font-size:12px;font-weight:600;border-radius:999px;padding:4px 10px;white-space:nowrap;background:var(--bg);color:var(--mute)}
+.sig.on{background:var(--soft);color:var(--acc-ink)}
 .url{flex:1;background:var(--bg);border-radius:8px;padding:6px 12px;font-size:13px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .shopnav{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px 20px;border-bottom:1px solid var(--line)}
 .logo{font-family:Jost,sans-serif;font-weight:600;font-size:20px;letter-spacing:.02em;margin-right:auto}
 .shopnav a{color:var(--mute);text-decoration:none;font-size:14px}
+.changes{margin:10px 4px 0;font-size:14px;color:var(--mute)}
+.changes summary{cursor:pointer;min-height:32px}
+.changes ul{margin:6px 0 0;padding-left:20px}
 .search{display:flex;gap:8px;padding:14px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap;align-items:center}
 .search input{flex:1 1 200px;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--bg);color:var(--ink);font-size:16px}
 .chip{font-size:13px;border:1px solid var(--line);border-radius:999px;padding:4px 12px;color:var(--mute)}
@@ -68,7 +73,7 @@ main.band{padding-top:24px}
 <div class="wrap grid">
   <section aria-label="The store">
     <div class="browser">
-      <div class="chrome"><div class="dots"><i></i><i></i><i></i></div><div class="url" id="url">lindgrenhome.example/search?q=nordic+oak+daybed</div></div>
+      <div class="chrome"><div class="dots"><i></i><i></i><i></i></div><div class="url" id="url">lindgrenhome.example/search?q=nordic+oak+daybed</div><span class="sig" id="sig" title="What the offer engine has learned this session">No budget signal</span></div>
       <div class="shopnav"><span class="logo">Lindgren Home</span><a href="#" id="navDaybed">Daybeds</a><a href="#" id="navNight">Nightstands</a><a href="#" id="navCart">Cart (<span id="cartCount">0</span>)</a></div>
       <div class="search" id="searchBar">
         <input id="q" value="nordic oak daybed" aria-label="Search the store">
@@ -77,6 +82,7 @@ main.band{padding-top:24px}
       <div class="view" id="view"></div>
     </div>
     <p style="font-size:13px;color:var(--mute);margin:10px 4px 0">Lindgren Home is a made-up store. In this demo a scripted stand-in plays the seller's LLM. The price rules are the ones in <code>offer_engine/policy.py</code>.</p>
+    <details class="changes"><summary id="ver">Demo version</summary><ul id="changes"></ul></details>
   </section>
 
 <style>
@@ -241,7 +247,35 @@ const STEPS = [
   {id:"checkout", label:"Checkout"},
   {id:"guard", label:"Try to break it"}
 ];
-const S = {step:0, page:"search", productId:"daybed", filter:null, session:null, sessions:{}, cart:null, playing:false, events:[]};
+const VERSION = "0.2";
+const CHANGES = [
+  ["0.2","Budget signals: the store reads a price filter or a budget in the search box (“under 900”) and remembers it for the session. Shown as the chip in the address bar."],
+  ["0.1","Phase 1 demo: store before and after the offer form, scripted agent, seller's private band, checkout, guardrail attacks."]
+];
+/* Mirrors web/signals.py: explicit on-site behavior only, never who the visitor is. */
+const BEFORE_RE = /\b(?:under|below|less than|cheaper than|max(?:imum)?|up to|at most|no more than|budget(?: of| is)?)\s*:?\s*\$?\s?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s?(k)?\b|(?<!\w)<=?\s*\$?\s?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s?(k)?\b/i;
+const AFTER_RE = /\$?\s?(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)\s?(k)?\s+(?:max(?:imum)?|or less|or under|budget|tops)\b/i;
+function parseBudget(text){
+  for (const re of [BEFORE_RE, AFTER_RE]){
+    const m = (text||"").match(re); if (!m) continue;
+    for (let i=1;i<m.length;i+=2){ if (m[i]){ let v=parseFloat(m[i].replace(/,/g,"")); if (m[i+1]) v*=1000; return v>=5?Math.floor(v):null; } }
+  }
+  return null;
+}
+function showSignal(){
+  $("sig").textContent = !installed() ? "Offer engine not installed" : S.signal ? `Budget $${S.signal.budget} · ${S.signal.source}` : "No budget signal";
+  $("sig").classList.toggle("on", installed() && !!S.signal);
+}
+function updateSignal(){
+  if (!installed()){ showSignal(); return; }
+  const fromSearch = parseBudget($("q").value);
+  const next = S.filter ? {budget:S.filter, source:"price filter"} : fromSearch ? {budget:fromSearch, source:"search"} : null;
+  if (next && (!S.signal || S.signal.budget!==next.budget || S.signal.source!==next.source)){
+    S.signal = next; log("rule", `Budget signal: $${next.budget} from the ${next.source}. Kept for this session.`);
+  }
+  showSignal();
+}
+const S = {step:0, page:"search", productId:"daybed", filter:null, signal:null, session:null, sessions:{}, cart:null, playing:false, events:[]};
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const installed = () => S.step>=1;
@@ -266,6 +300,7 @@ function setUrl(){
     : S.page==="cart" ? "lindgrenhome.example/cart" : `lindgrenhome.example/products/${p.id==="daybed"?"nordic-oak-daybed":"walnut-nightstand"}`;
   $("filter").textContent = S.filter?`Price: under $${S.filter}`:"Price: any";
   $("filter").classList.toggle("on", !!S.filter);
+  if (S.page==="search") updateSignal(); else showSignal();
   $("searchBar").hidden = S.page!=="search";
   $("cartCount").textContent = S.cart?1:0;
 }
@@ -385,6 +420,7 @@ function render(){
 function goStep(i){
   S.step=i;
   const id=STEPS[i].id;
+  if (id==="today"||id==="agent") S.signal=null;
   if (id==="today"){ S.page="search"; S.filter=900; S.productId="daybed"; $("q").value="nordic oak daybed"; }
   if (id==="install"){ S.page="product"; S.productId="daybed"; }
   if (id==="agent"){ S.page="search"; S.filter=null; S.productId="daybed"; }
@@ -419,7 +455,7 @@ async function typeInto(id,text){ const e=$(id); if(!e) return; e.value=""; for(
 
 async function playAgent(){
   if (S.playing) return; S.playing=true;
-  S.sessions.daybed=null; S.cart=null; S.events=[]; S.productId="daybed"; S.page="search"; S.filter=null;
+  S.sessions.daybed=null; S.cart=null; S.events=[]; S.productId="daybed"; S.page="search"; S.filter=null; S.signal=null; $("q").value="";
   render();
   const limit=900; const A="Agent";
   log("agent",`<b>${A}</b> goal: “Buy a Nordic oak daybed under $${limit}.”`);
@@ -479,7 +515,7 @@ document.addEventListener("click", e=>{
   if (t.dataset.open){ S.productId=t.dataset.open; S.page="product"; renderStore(); renderBand(); return; }
   if (t.id==="go"){ goStep(Math.min(S.step+1,STEPS.length-1)); return; }
   if (t.id==="play"){ playAgent(); return; }
-  if (t.id==="reset"){ S.sessions={}; S.cart=null; S.events=[]; S.page="search"; S.filter=null; render(); return; }
+  if (t.id==="reset"){ S.sessions={}; S.cart=null; S.events=[]; S.page="search"; S.filter=null; S.signal=null; $("q").value="nordic oak daybed"; render(); return; }
   if (t.id==="acceptBtn"){ acceptDeal(); return; }
   if (t.id==="addFull"){ const p=POLICIES[S.productId]; S.cart={title:p.title,list:p.list,amount:0,code:""}; log("agent",`<b>You</b> add ${esc(p.title)} at full price.`); renderStore(); return; }
   if (t.id==="probe"||t.id==="inject"||t.id==="greedy"){ attack(t.id); return; }
@@ -495,6 +531,8 @@ document.addEventListener("submit", e=>{
 });
 $("q").addEventListener("keydown", e=>{ if(e.key==="Enter"){ S.page="search"; renderStore(); }});
 
+$("ver").textContent = `Demo v${VERSION} · what changed`;
+$("changes").innerHTML = CHANGES.map(([v,t])=>`<li><b>v${v}</b> ${esc(t)}</li>`).join("");
 const start = d => goStep(Number.isInteger(d?.step)?d.step:0);
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data??{});
 }
