@@ -44,6 +44,7 @@ The LLMs propose moves; plain Python decides whether those moves are allowed.
 | `evaluation/` | Compares Claude, OpenAI and Gemini models as negotiators |
 | `test_negotiation.py`, `test_offer_engine.py`, `test_evaluation.py` | Offline tests, no network or keys needed |
 | `scripts/` | Manual scripts that call a real Shopify store |
+| `mockstore/demo/index.html` | Step-by-step demo of a fake store before and after the offer form (open in a browser; no server needed) |
 
 ## Adding a product
 
