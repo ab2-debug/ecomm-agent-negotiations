@@ -44,6 +44,15 @@ class OfferService:
                 "session_id": session.id, "product_id": session.product_id,
                 **event}) + "\n")
 
+    def log_reveal(self, visitor_id, reveal):
+        """Record one reveal decision (from reveal_for_visitor) for the
+        treatment vs. holdout comparison. Never includes target or floor."""
+        self.log_path.parent.mkdir(parents=True, exist_ok=True)
+        with self.log_path.open("a") as file:
+            file.write(json.dumps({
+                "time": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "event": "reveal", "visitor_id": visitor_id, **reveal}) + "\n")
+
     def _load(self, session_id):
         session = self.store.get(session_id)
         policy = self.policies.get(session.product_id) if session else None

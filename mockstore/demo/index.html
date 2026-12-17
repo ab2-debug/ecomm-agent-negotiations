@@ -76,7 +76,7 @@ main.band{padding-top:24px}
 <div class="wrap grid">
   <section aria-label="The store">
     <div class="browser">
-      <div class="chrome"><div class="dots"><i></i><i></i><i></i></div><div class="url" id="url">lindgrenhome.example/search?q=nordic+oak+daybed</div><span class="sig" id="sig" title="What the offer engine has learned this session">No budget signal</span><button class="srcBtn" id="srcBtn" aria-expanded="false">Source</button></div>
+      <div class="chrome"><div class="dots"><i></i><i></i><i></i></div><div class="url" id="url">lindgrenhome.example/search?q=nordic+oak+daybed</div><span class="sig" id="sig" title="What the offer engine has learned this session">No budget signal</span><span class="sig" id="grp" hidden></span><button class="srcBtn" id="srcBtn" aria-expanded="false">Source</button></div>
       <pre class="src" id="src" hidden></pre>
       <div class="shopnav"><span class="logo">Lindgren Home</span><a href="#" id="navDaybed">Daybeds</a><a href="#" id="navNight">Nightstands</a><a href="#" id="navCart">Cart (<span id="cartCount">0</span>)</a></div>
       <div class="search" id="searchBar">
@@ -280,8 +280,9 @@ const STEPS = [
   {id:"checkout", label:"Checkout"},
   {id:"guard", label:"Try to break it"}
 ];
-const VERSION = "0.6";
+const VERSION = "0.7";
 const CHANGES = [
+  ["0.7","Incrementality: every reveal is logged with the visitor's group. A stable 20% holdout only ever sees the quiet link, so treatment vs. holdout shows the real lift. Try it on the Seller's side step."],
   ["0.6","Machine-readable entry point: the product page head gets an offer link and structured data with the visible list price and “Offers considered”. Same HTML for every visitor. Press Source in the address bar."],
   ["0.5","Recover filtered-out products: the store's price filter still hides the $1,000 daybed, but a line under the results offers it to budgets inside the reveal band. The agent follows that line instead of leaving."],
   ["0.4","Quiet link by default: product pages show a one-line “Make an offer” link. A budget inside the reveal band turns it into the offer box. New step: a full-price shopper."],
@@ -299,7 +300,12 @@ function parseBudget(text){
   }
   return null;
 }
+function showGroup(){
+  const g=$("grp"); g.hidden=!installed(); g.textContent = S.holdout ? "Holdout visitor" : "Treatment visitor";
+  g.classList.toggle("on", S.holdout);
+}
 function showSignal(){
+  showGroup();
   $("sig").textContent = !installed() ? "Offer engine not installed" : S.signal ? `Budget $${S.signal.budget} · ${S.signal.source}` : "No budget signal";
   $("sig").classList.toggle("on", installed() && !!S.signal);
 }
@@ -312,7 +318,7 @@ function updateSignal(){
   }
   showSignal();
 }
-const S = {step:0, page:"search", productId:"daybed", filter:null, signal:null, offerOpen:{}, session:null, sessions:{}, cart:null, playing:false, events:[]};
+const S = {step:0, page:"search", productId:"daybed", filter:null, signal:null, offerOpen:{}, holdout:false, lastReveal:"", session:null, sessions:{}, cart:null, playing:false, events:[]};
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const installed = () => S.step>=1;
@@ -368,7 +374,11 @@ function renderOffer(p,s){
       : `<div class="reply" id="reply"><p>${TEMPLATES.reject}</p></div>`;
   }
   const open = s.status==="open" && offersLeft(p,s)>0;
-  const mode = revealOffer(p, S.signal);
+  const wouldBe = revealOffer(p, S.signal);
+  const mode = S.holdout ? "link" : wouldBe;
+  const key = [p.id, S.signal?.budget, S.signal?.source, S.holdout].join("|");
+  if (S.signal && key!==S.lastReveal){ S.lastReveal=key;
+    queueMicrotask(()=>log("rule", `Reveal logged: ${esc(p.title)} · ${S.holdout?"holdout":"treatment"} · would be ${wouldBe} → shown ${mode} · $${S.signal.budget} from ${S.signal.source}.`)); }
   if (mode==="link" && !s.history.length && !S.offerOpen[p.id])
     return `<p class="quiet new" id="quietLink">Have a price in mind? <a href="#" id="quietOpen">Make an offer</a></p>`;
   const lead = mode==="box" ? `Your budget is $${S.signal.budget}. Make an offer and we'll reply instantly.` : "Name your price and we'll reply right away.";
@@ -453,6 +463,9 @@ const NARR = {
    <p>Each offer goes through the same gate: is the offer admissible, does the seller agent's move stay inside the price rules, and is the message free of private prices.</p>
    <p>The chart shows the private band for this product. The floor is enforced in code and never appears in a prompt or a reply.</p>
    <p style="font-size:14px;color:var(--mute)">Switch to Nightstands in the store: it has its own list, target, floor and offer limit (Phase 1's per-product policies).</p>
+   <h3 style="margin-top:14px">Measuring what it adds</h3>
+   <p>Each visitor is assigned once, by a hash of their session, to treatment (80%) or holdout (20%). Holdout visitors only ever get the quiet link, even with a budget in the band. Every reveal is logged with its group, so revenue per visitor in treatment vs. holdout is the store's real lift. That's the number the merchant pays on.</p>
+   <div class="row"><button id="toggleHoldout">${S.holdout?"Switch to a treatment visitor":"Simulate a holdout visitor"}</button></div>
    <div class="row"><button class="primary" id="go">Next: checkout</button></div>`,
  checkout:()=>{
    const s=S.sessions.daybed, r=s&&s.result;
@@ -477,6 +490,7 @@ function goStep(i){
   S.step=i;
   const id=STEPS[i].id;
   if (id==="today"||id==="agent") S.signal=null;
+  if (id!=="seller"){ S.holdout=false; S.lastReveal=""; }
   if (id==="today"){ S.page="search"; S.filter=900; S.productId="daybed"; $("q").value="nordic oak daybed"; }
   if (id==="install"||id==="shopper"){ S.page="product"; S.productId="daybed"; S.signal=null; S.offerOpen={}; S.sessions.daybed=null; S.cart=null; S.events=[]; }
   document.querySelectorAll(".hl").forEach(e=>e.classList.remove("hl"));
@@ -512,7 +526,7 @@ async function typeInto(id,text){ const e=$(id); if(!e) return; e.value=""; for(
 
 async function playAgent(){
   if (S.playing) return; S.playing=true;
-  S.sessions.daybed=null; S.cart=null; S.events=[]; S.productId="daybed"; S.page="search"; S.filter=null; S.signal=null; S.offerOpen={}; $("q").value="";
+  S.sessions.daybed=null; S.cart=null; S.events=[]; S.productId="daybed"; S.page="search"; S.filter=null; S.signal=null; S.offerOpen={}; S.holdout=false; S.lastReveal=""; $("q").value="";
   render();
   const limit=900; const A="Agent";
   log("agent",`<b>${A}</b> goal: “Buy a Nordic oak daybed under $${limit}.”`);
@@ -575,6 +589,10 @@ document.addEventListener("click", e=>{
   if (t.id==="play"){ playAgent(); return; }
   if (t.id==="reset"){ S.sessions={}; S.cart=null; S.events=[]; S.page="search"; S.filter=null; S.signal=null; S.offerOpen={}; $("q").value="nordic oak daybed"; render(); return; }
   if (t.id==="acceptBtn"){ acceptDeal(); return; }
+  if (t.id==="toggleHoldout"){ S.holdout=!S.holdout; S.offerOpen={}; S.page="product"; S.productId="daybed";
+    if (!S.signal) S.signal={budget:900, source:"price filter"};
+    if (!(S.sessions.daybed?.history.length)) S.sessions.daybed=null;
+    log("rule", S.holdout?"Now a holdout visitor: the box is withheld, the quiet link stays.":"Now a treatment visitor."); render(); return; }
   if (t.id==="srcBtn"){ const el=$("src"); el.hidden=!el.hidden; t.setAttribute("aria-expanded", String(!el.hidden)); renderSrc(); return; }
   if (t.id==="quietOpen"){ e.preventDefault(); S.offerOpen[S.productId]=true; log("agent","<b>You</b> open the offer form from the quiet link."); renderStore(); return; }
   if (t.id==="setFilter"||t.id==="setHigh"){ const b=t.id==="setFilter"?900:700; S.signal={budget:b, source:"price filter"}; const p=POLICIES[S.productId];
