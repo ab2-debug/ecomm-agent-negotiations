@@ -53,6 +53,9 @@ main.band{padding-top:24px}
 .dots{display:flex;gap:6px}.dots i{width:11px;height:11px;border-radius:50%;background:var(--line)}
 .sig{font-size:12px;font-weight:600;border-radius:999px;padding:4px 10px;white-space:nowrap;background:var(--bg);color:var(--mute)}
 .sig.on{background:var(--soft);color:var(--acc-ink)}
+.srcBtn{min-height:32px;padding:0 10px;font-size:13px}
+.src{margin:0;padding:12px 16px;font:12px/1.5 ui-monospace,Menlo,monospace;background:var(--bg);border-bottom:1px solid var(--line);overflow-x:auto;white-space:pre}
+.src .add{color:var(--good)}
 .url{flex:1;background:var(--bg);border-radius:8px;padding:6px 12px;font-size:13px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .shopnav{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:14px 20px;border-bottom:1px solid var(--line)}
 .logo{font-family:Jost,sans-serif;font-weight:600;font-size:20px;letter-spacing:.02em;margin-right:auto}
@@ -73,7 +76,8 @@ main.band{padding-top:24px}
 <div class="wrap grid">
   <section aria-label="The store">
     <div class="browser">
-      <div class="chrome"><div class="dots"><i></i><i></i><i></i></div><div class="url" id="url">lindgrenhome.example/search?q=nordic+oak+daybed</div><span class="sig" id="sig" title="What the offer engine has learned this session">No budget signal</span></div>
+      <div class="chrome"><div class="dots"><i></i><i></i><i></i></div><div class="url" id="url">lindgrenhome.example/search?q=nordic+oak+daybed</div><span class="sig" id="sig" title="What the offer engine has learned this session">No budget signal</span><button class="srcBtn" id="srcBtn" aria-expanded="false">Source</button></div>
+      <pre class="src" id="src" hidden></pre>
       <div class="shopnav"><span class="logo">Lindgren Home</span><a href="#" id="navDaybed">Daybeds</a><a href="#" id="navNight">Nightstands</a><a href="#" id="navCart">Cart (<span id="cartCount">0</span>)</a></div>
       <div class="search" id="searchBar">
         <input id="q" value="nordic oak daybed" aria-label="Search the store">
@@ -160,6 +164,26 @@ const POLICIES = {
 };
 /* Mirrors offer_engine/reveal.py: public list price and band only, never target or floor. */
 const revealOffer = (p, sig) => sig && sig.budget!=null && sig.budget >= p.list*(1-p.revealBand) && sig.budget < p.list ? "box" : "link";
+/* Mirrors web/markup.py head_tags(): list price only, never target or floor. */
+function headTags(p){
+  const handle = p.id==="daybed"?"nordic-oak-daybed":"walnut-nightstand";
+  const jsonld = {"@context":"https://schema.org","@type":"Product","name":p.title,
+    "description": p.desc + (installed()?" Offers considered.":""),
+    "offers":{"@type":"Offer","price":p.list.toFixed(2),"priceCurrency":"USD","availability":"https://schema.org/InStock"}};
+  if (installed()) jsonld.potentialAction={"@type":"Action","name":"Make an offer","target":{"@type":"EntryPoint","urlTemplate":`https://lindgrenhome.example/apps/offer/${handle}`}};
+  let out = `<head>\n  <title>${p.title} – Lindgren Home</title>\n`;
+  if (installed()) out += `+ <link rel="alternate" type="text/html" title="Make an offer" href="/apps/offer/${handle}">\n`;
+  out += `  <script type="application/ld+json">\n` + JSON.stringify(jsonld,null,2).split("\n").map(l=>"  "+l).join("\n") + `\n  <\/script>\n</head>`;
+  return out;
+}
+function renderSrc(){
+  const el=$("src"); if (el.hidden) return;
+  if (S.page!=="product"){ el.textContent="Open a product page to see its <head>."; return; }
+  el.innerHTML = esc(headTags(POLICIES[S.productId])).split("\n").map(l=>{
+    const added = installed() && (/^\+/.test(l) || /Offers considered|potentialAction|Make an offer|EntryPoint|urlTemplate/.test(l));
+    return added?`<span class="add">${l.replace(/^\+/,"+")}</span>`:l;
+  }).join("\n");
+}
 const TEMPLATES = {accept:"We accept your offer.", counter:p=>`Thank you for your offer. Our counteroffer is $${p}.`, reject:"Thank you for your interest, but we can't reach a deal."};
 
 const newSession = p => ({product:p.id, status:"open", standing:null, last:null, history:[],
@@ -256,8 +280,9 @@ const STEPS = [
   {id:"checkout", label:"Checkout"},
   {id:"guard", label:"Try to break it"}
 ];
-const VERSION = "0.5";
+const VERSION = "0.6";
 const CHANGES = [
+  ["0.6","Machine-readable entry point: the product page head gets an offer link and structured data with the visible list price and “Offers considered”. Same HTML for every visitor. Press Source in the address bar."],
   ["0.5","Recover filtered-out products: the store's price filter still hides the $1,000 daybed, but a line under the results offers it to budgets inside the reveal band. The agent follows that line instead of leaving."],
   ["0.4","Quiet link by default: product pages show a one-line “Make an offer” link. A budget inside the reveal band turns it into the offer box. New step: a full-price shopper."],
   ["0.3","Reveal rule: a budget within a public 20% band below the list price earns the prominent offer box. The band never depends on the floor or target. Shown on the seller's chart."],
@@ -375,7 +400,7 @@ function renderCart(){
     <button class="primary" disabled>Checkout (demo stops here)</button></div>`;
 }
 function renderStore(){
-  setUrl();
+  setUrl(); renderSrc();
   $("view").innerHTML = S.page==="search"?renderSearch():S.page==="cart"?renderCart():renderProduct();
 }
 
@@ -409,9 +434,10 @@ const NARR = {
    <div class="diff">Theme editor → App embeds
 <span class="add">+ Offer engine          [on]</span>
 
-&lt;head&gt;
-<span class="add">+ &lt;meta name="description" content="... Offers considered."&gt;</span>
-</div>
+&lt;head&gt;  (press Source to see it)
+<span class="add">+ &lt;link rel="alternate" title="Make an offer" href="/apps/offer/…"&gt;</span>
+<span class="add">+ structured data: list price $1,000, "Offers considered",</span>
+<span class="add">  and a "Make an offer" action. Never the floor.</span></div>
    <div class="row" style="margin-top:14px"><button class="primary" id="go">Next: a full-price shopper</button></div>`,
  shopper:()=>`<h2>A full-price shopper</h2>
    <p>Someone browsing Daybeds with no budget in mind sees only the quiet one-line link. Most will buy at $1,000 as before, which protects the merchant's margin.</p>
@@ -549,6 +575,7 @@ document.addEventListener("click", e=>{
   if (t.id==="play"){ playAgent(); return; }
   if (t.id==="reset"){ S.sessions={}; S.cart=null; S.events=[]; S.page="search"; S.filter=null; S.signal=null; S.offerOpen={}; $("q").value="nordic oak daybed"; render(); return; }
   if (t.id==="acceptBtn"){ acceptDeal(); return; }
+  if (t.id==="srcBtn"){ const el=$("src"); el.hidden=!el.hidden; t.setAttribute("aria-expanded", String(!el.hidden)); renderSrc(); return; }
   if (t.id==="quietOpen"){ e.preventDefault(); S.offerOpen[S.productId]=true; log("agent","<b>You</b> open the offer form from the quiet link."); renderStore(); return; }
   if (t.id==="setFilter"||t.id==="setHigh"){ const b=t.id==="setFilter"?900:700; S.signal={budget:b, source:"price filter"}; const p=POLICIES[S.productId];
     log("rule", `Budget signal: $${b} from the price filter. Reveal rule → ${revealOffer(p,S.signal)==="box"?"offer box":"quiet link"}.`); renderStore(); return; }
