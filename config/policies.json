@@ -1,0 +1,31 @@
+{
+  "_comment": "Seller-side pricing. floor_price is confidential: never put in a prompt or sent to a buyer. product_id may be a literal id or env:VAR|default to read it from the environment.",
+  "products": [
+    {
+      "product_id": "env:SHOPIFY_PRODUCT_ID|mock-oak-daybed",
+      "title": "Nordic Solid Oak Daybed",
+      "list_price": 1000,
+      "target_price": 890,
+      "floor_price": 850,
+      "max_offers": 5,
+      "code_prefix": "DAYBED",
+      "listing": {
+        "title": "Nordic Solid Oak Daybed",
+        "description": "Solid oak daybed with a simple Scandinavian frame. Fits a standard twin mattress."
+      }
+    },
+    {
+      "product_id": "mock-walnut-nightstand",
+      "title": "Walnut Nightstand",
+      "list_price": 240,
+      "target_price": 215,
+      "floor_price": 199,
+      "max_offers": 4,
+      "code_prefix": "NIGHTSTAND",
+      "listing": {
+        "title": "Walnut Nightstand",
+        "description": "Solid walnut nightstand with one drawer and an open shelf."
+      }
+    }
+  ]
+}

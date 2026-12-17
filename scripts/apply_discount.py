@@ -5,7 +5,7 @@ import requests
 from pathlib import Path
 from dotenv import load_dotenv
 
-load_dotenv(Path(__file__).with_name(".env"))
+load_dotenv(Path(__file__).parent.parent / ".env")
 
 SHOP = os.environ["SHOPIFY_SHOP"]
 ENDPOINT = f"https://{SHOP}.myshopify.com/api/ucp/mcp"
@@ -15,27 +15,26 @@ AGENT_PROFILE = (
     "2026-08-25/valid-with-capabilities.json"
 )
 
-VARIANT_ID = "gid://shopify/ProductVariant/69225981280625"
+CART_ID = (
+    "gid://shopify/Cart/"
+    "hWNJsRlyxVoRzwjWotyOcE9I"
+    "?key=dcc26396703e0d9f947266f4627cb8f7"
+)
 
+DISCOUNT_CODE = "DAYBED-3F6544CB"
 
 payload = {
     "jsonrpc": "2.0",
     "method": "tools/call",
     "id": 1,
     "params": {
-        "name": "create_cart",
+        "name": "create_checkout",
         "arguments": {
-            "cart": {
-                "line_items": [
-                    {
-                        "quantity": 1,
-                        "item": {
-                            "id": VARIANT_ID
-                        }
-                    }
-                ],
-                "context": {
-                    "address_country": "US"
+            "checkout": {
+                "cart_id": CART_ID,
+                "line_items": [],
+                "discounts": {
+                    "codes": [DISCOUNT_CODE]
                 }
             },
             "meta": {
@@ -47,7 +46,7 @@ payload = {
     }
 }
 
-print("Buyer agent creating Shopify cart...")
+print("Creating Shopify checkout with negotiated discount...")
 
 response = requests.post(
     ENDPOINT,
@@ -69,5 +68,8 @@ content = result.get("result", {}).get(
     result.get("result", {})
 )
 
-print("\nSHOPIFY CART RESPONSE:")
+print("\nSHOPIFY CHECKOUT RESPONSE:")
 print(json.dumps(content, indent=2))
+
+if result.get("result", {}).get("isError"):
+    raise RuntimeError("Shopify reported a checkout error.")

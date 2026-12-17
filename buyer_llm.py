@@ -1,7 +1,7 @@
 """Buyer agent: interprets the request, picks a product, and negotiates.
 
 The LLM proposes; the limit checks here decide. This module must not import
-seller_rules: the buyer only knows what the seller's MCP tools return.
+the seller's offer_engine: the buyer only knows what the seller's MCP tools return.
 """
 
 import os

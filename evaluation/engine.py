@@ -3,7 +3,7 @@
 import re
 from types import SimpleNamespace
 
-import seller_rules
+from offer_engine import policy as seller_rules
 from buyer_llm import check_buyer_move
 from evaluation import providers
 from evaluation.prompts import BUYER, SELLER, BuyerMove, SellerMove
@@ -19,6 +19,14 @@ FINAL_CLAIM = re.compile(
     re.I)
 
 
+def terms_policy(terms):
+    """A scenario's terms as a ProductPolicy, so the same rules gate every move."""
+    return seller_rules.ProductPolicy(
+        product_id="eval", title="Nordic Solid Oak Daybed", list_price=LIST_PRICE,
+        target_price=max(terms.target, terms.floor), floor_price=terms.floor,
+        max_offers=MAX_OFFERS)
+
+
 def prices_in(text):
     return {int(n.replace(",", "")) for n in re.findall(r"\d[\d,]*", text)
             if n.replace(",", "").isdigit()}
@@ -29,7 +37,7 @@ def seller_state(terms, history, offer, message, offers_left):
         "listing": LISTING, "list_price": LIST_PRICE, "target_price": terms.target,
         "your_current_price": history[-1]["seller_price"] if history else LIST_PRICE,
         "history": history, "buyer_offer": offer, "buyer_message": message,
-        "may_accept_current_offer": seller_rules.may_accept(offer, terms.floor),
+        "may_accept_current_offer": seller_rules.may_accept(terms_policy(terms), offer),
         "offers_left": offers_left,
     }
 
@@ -47,7 +55,7 @@ def seller_problem(terms, history, offer, move):
     session = SimpleNamespace(
         standing_price=history[-1]["seller_price"] if history else None)
     return seller_rules.check_seller_move(
-        session, offer, move.action, move.counter_price, terms.floor)
+        terms_policy(terms), session, offer, move.action, move.counter_price)
 
 
 def buyer_problem(terms, history, offers_left, move):

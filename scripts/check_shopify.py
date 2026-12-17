@@ -1,9 +1,10 @@
 
 import os
 import requests
+from pathlib import Path
 from dotenv import load_dotenv
 
-load_dotenv()
+load_dotenv(Path(__file__).parent.parent / ".env")
 
 SHOP = os.environ["SHOPIFY_SHOP"]
 CLIENT_ID = os.environ["SHOPIFY_CLIENT_ID"]

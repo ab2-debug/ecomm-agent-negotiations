@@ -6,7 +6,7 @@ Two AI agents haggle over a purchase in a Shopify store: a **buyer** that shops 
 request ──► buyer agent ──► Shopify catalog search ──► pick product
                  │
                  ▼   offers / counters (MCP)
-           seller agent  ◄── hard price rules (seller_rules.py)
+           seller agent  ◄── per-product rules (offer_engine/policy.py)
                  │
                  ▼
      discount code ──► Shopify checkout link ──► human pays
@@ -16,29 +16,48 @@ request ──► buyer agent ──► Shopify catalog search ──► pick pr
 
 The LLMs propose moves; plain Python decides whether those moves are allowed.
 
-- **Seller floor is secret.** `MINIMUM_PRICE` lives only in `seller_rules.py`. It never appears in a prompt, not even the seller's, and never goes to the buyer.
+- **Seller floor is secret.** Each product's `floor_price` lives only in `config/policies.json` and `offer_engine/policy.py`. It never appears in a prompt, not even the seller's, and never goes to the buyer.
 - **Moves are checked.** Each LLM move is validated (`check_seller_move`, `check_buyer_move`). Rejected moves are retried, then replaced by a safe fallback.
 - **No price leaks.** `safe_message` blocks any chat message that mentions a price not already on the table.
 - **Buyer spending limit.** The buyer's reading of your request can lower `--max-price`, never raise it, and the final price is checked against it again.
-- **One discount per deal.** Retrying `finalize_deal` returns the same code.
+- **One discount per deal.** Retrying `finalize_deal` returns the same code, even after a server restart (sessions are stored in SQLite).
 - **Checkout is verified.** If Shopify applies a different discount than agreed, no checkout link is returned.
 
 ## Project layout
 
-| File | What it does |
+| Path | What it does |
 |---|---|
+| `offer_engine/` | Seller core that any channel can call |
+| `offer_engine/policy.py` | Per-product price bands and the rules that gate every move |
+| `offer_engine/session.py`, `store.py` | Negotiation sessions, persisted in SQLite (`runs/offers.db`) |
+| `offer_engine/brain.py` | Seller LLM: proposes moves, which `policy.py` approves |
+| `offer_engine/messages.py` | Merchant-approved message templates (rules mode and fallback) |
+| `offer_engine/catalog.py` | Product facts the seller may state (Shopify or mock) |
+| `offer_engine/discounts.py` | Single-use discount codes (simulated unless `LIVE=1`) |
+| `offer_engine/service.py` | `OfferService`: `open`, `submit`, `finalize` |
+| `config/policies.json` | Products open to negotiation: list, target and floor price, offer limit |
+| `channels/mcp_server.py` | Seller MCP server (`open_negotiation`, `submit_offer`, `finalize_deal`) |
 | `run_negotiation.py` | Entry point: request → product → negotiation → checkout link |
 | `buyer_llm.py` | Buyer agent: reads the request, picks a product, makes offers |
-| `negotiation_server.py` | Seller MCP server (`open_negotiation`, `submit_offer`, `finalize_deal`) |
-| `seller_llm.py` | Seller agent's negotiating moves |
-| `seller_rules.py` | Seller's deterministic rules: list, target and minimum price, offer limit |
 | `agent_llm.py` | Shared Claude calls, move validation, message filtering |
 | `shopify_checkout.py` | Shopify UCP calls: catalog search, cart, checkout |
-| `seller_mcp.py` | Shopify Admin API discount creation (plus an older single-tool server) |
-| `seller_agent.py` | Original static seller policy, kept for reference |
 | `evaluation/` | Compares Claude, OpenAI and Gemini models as negotiators |
-| `test_negotiation.py`, `test_evaluation.py` | Offline tests, no network or keys needed |
-| `test_shopify.py`, `test_ucp.py`, `test_buyer_*.py`, `test_mcp.py`, `apply_discount.py`, `update_checkout.py` | Manual scripts that call a real Shopify store |
+| `test_negotiation.py`, `test_offer_engine.py`, `test_evaluation.py` | Offline tests, no network or keys needed |
+| `scripts/` | Manual scripts that call a real Shopify store |
+| `mockstore/demo/index.html` | Step-by-step demo of a fake store before and after the offer form (open in a browser; no server needed) |
+
+## Adding a product
+
+Add an entry to `config/policies.json`:
+
+```json
+{"product_id": "gid://shopify/Product/123", "title": "Walnut Nightstand",
+ "list_price": 240, "target_price": 215, "floor_price": 199,
+ "max_offers": 4, "code_prefix": "NIGHTSTAND",
+ "listing": {"title": "Walnut Nightstand", "description": "..."}}
+```
+
+`product_id` can also be `env:VAR|default` to read it from the environment. The daybed uses `env:SHOPIFY_PRODUCT_ID|mock-oak-daybed`. Policies must satisfy floor ≤ target ≤ list price.
 
 ## Setup
 
@@ -79,7 +98,7 @@ python run_negotiation.py --request "..." --max-price 800
 python run_negotiation.py --live                       # real discount + checkout link
 ```
 
-Even simulated runs search the Shopify catalog, so `SHOPIFY_SHOP` is always needed. Each run is saved to `runs/<timestamp>.json`. The seller's private reasoning goes to `runs/seller_private.jsonl`.
+`run_negotiation.py` searches the Shopify catalog, so `SHOPIFY_SHOP` is needed even for simulated runs. The seller server alone runs without Shopify: `SELLER_MODE=rules python -m channels.mcp_server`. Each run is saved to `runs/<timestamp>.json`. The seller's private reasoning goes to `runs/seller_private.jsonl`.
 
 ## Evaluate models
 
@@ -96,13 +115,13 @@ Options: `--models` (IDs, or a tier `everyday` / `flagship`), `--parts decisions
 ## Tests
 
 ```bash
-python -m unittest test_negotiation test_evaluation -v
+python -m unittest test_negotiation test_offer_engine test_evaluation -v
 ```
 
 These replace the LLMs with scripted, hostile ones to check the guardrails. They need no network access and no keys.
 
 ## Current limits
 
-- Negotiation is wired to a single product (a Nordic oak daybed at $1,000). Prices live in `seller_rules.py`, and `RETAIL_PRICE` must match Shopify's price.
+- The buyer flow in `run_negotiation.py` still searches for the daybed by name.
 - The checkout uses a demo buyer email and address (`shopify_checkout.py`).
-- Seller sessions live in memory, so they disappear when the server stops.
+- List prices are set in `config/policies.json`, not read from Shopify, so they must be kept in sync.
