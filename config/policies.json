@@ -9,6 +9,7 @@
       "floor_price": 850,
       "max_offers": 5,
       "code_prefix": "DAYBED",
+      "reveal_band": 0.2,
       "listing": {
         "title": "Nordic Solid Oak Daybed",
         "description": "Solid oak daybed with a simple Scandinavian frame. Fits a standard twin mattress."
@@ -22,6 +23,7 @@
       "floor_price": 199,
       "max_offers": 4,
       "code_prefix": "NIGHTSTAND",
+      "reveal_band": 0.2,
       "listing": {
         "title": "Walnut Nightstand",
         "description": "Solid walnut nightstand with one drawer and an open shelf."
