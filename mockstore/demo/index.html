@@ -130,6 +130,9 @@ main.band{padding-top:24px}
 .offer label{display:block;font-size:14px;font-weight:500;margin:8px 0 4px}
 .offer input,.offer textarea{width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--bg);color:var(--ink);font-size:16px}
 .offer textarea{min-height:60px;resize:vertical}
+.recover{border-top:1px solid var(--line);margin:0;padding:14px 4px 0;font-size:15px;color:var(--mute)}
+.recover a{color:var(--acc-ink);font-weight:600}
+.empty{padding-block:40px}
 .quiet{margin:16px 0 0;font-size:15px;color:var(--mute)}
 .quiet.new::after{top:-14px;right:0}
 .quiet a{color:var(--acc-ink);font-weight:600}
@@ -253,8 +256,9 @@ const STEPS = [
   {id:"checkout", label:"Checkout"},
   {id:"guard", label:"Try to break it"}
 ];
-const VERSION = "0.4";
+const VERSION = "0.5";
 const CHANGES = [
+  ["0.5","Recover filtered-out products: the store's price filter still hides the $1,000 daybed, but a line under the results offers it to budgets inside the reveal band. The agent follows that line instead of leaving."],
   ["0.4","Quiet link by default: product pages show a one-line “Make an offer” link. A budget inside the reveal band turns it into the offer box. New step: a full-price shopper."],
   ["0.3","Reveal rule: a budget within a public 20% band below the list price earns the prominent offer box. The band never depends on the floor or target. Shown on the seller's chart."],
   ["0.2","Budget signals: the store reads a price filter or a budget in the search box (“under 900”) and remembers it for the session. Shown as the chip in the address bar."],
@@ -315,11 +319,16 @@ function setUrl(){
 function renderSearch(){
   const q=$("q").value.toLowerCase();
   const items=Object.values(POLICIES).filter(p=>q.split(/\s+/).some(w=>w.length>2&&p.title.toLowerCase().includes(w)));
-  const shown = items.filter(p=> !S.filter || p.list<=S.filter || installed());
-  if (!shown.length) return `<div class="empty"><h3>No results under $${S.filter}</h3><p>Try a higher price.</p></div>`;
-  return `<div class="results">${shown.map(p=>`<button class="result ${installed()?"new":""}" data-open="${p.id}" id="res-${p.id}">
+  /* The store's own filter is untouched: it still hides items over the budget. */
+  const shown = items.filter(p=> !S.filter || p.list<=S.filter);
+  /* Mirrors offer_engine/reveal.py recoverable(): hidden items inside their reveal band. */
+  const rec = installed() ? items.filter(p=>!shown.includes(p) && revealOffer(p,S.signal)==="box") : [];
+  const list = shown.length ? `<div class="results">${shown.map(p=>`<button class="result" data-open="${p.id}" id="res-${p.id}">
      ${PICS[p.id]}<span><b>${esc(p.title)}</b><br><span class="price" style="font-size:20px">$${p.list.toLocaleString()}</span><br>
-     ${installed()?`<span class="badge">Offers considered</span>`:""}</span></button>`).join("")}</div>`;
+     ${installed()?`<span class="badge">Offers considered</span>`:""}</span></button>`).join("")}</div>`
+    : `<div class="empty"><h3>No results under $${S.filter}</h3><p>Try a higher price.</p></div>`;
+  const recLine = rec.length ? `<p class="recover new" id="recover">Open to offers near your budget: ${rec.map(p=>`<a href="#" data-open="${p.id}" id="rec-${p.id}">${esc(p.title)}</a> ($${p.list.toLocaleString()})`).join(", ")}</p>` : "";
+  return list + recLine;
 }
 function renderOffer(p,s){
   if (!installed()) return "";
@@ -372,7 +381,7 @@ function renderStore(){
 
 /* ---------- price band (seller's private view) ---------- */
 function renderBand(){
-  const show = S.step>=3; $("band").hidden=!show; if(!show) return;
+  const show = S.step>=STEPS.findIndex(x=>x.id==="seller"); $("band").hidden=!show; if(!show) return;
   const p=POLICIES[S.productId], s=session(), lo=Math.round(p.list*0.75), span=p.list-lo;
   const x=v=>Math.max(0,Math.min(100,(v-lo)/span*100));
   const marks=[["List",p.list,"var(--ink)"],["Target",p.target,"var(--oak)"],["Floor (private)",p.floor,"var(--bad)"]];
@@ -382,7 +391,7 @@ function renderBand(){
     ${marks.map(([l,v,c],i)=>`<div style="position:absolute;left:${x(v)}%;top:-6px;bottom:-6px;width:2px;background:${c}"></div><div style="position:absolute;left:${x(v)}%;${i%2?"top:24px":"top:-28px"};transform:translateX(-${x(v)>80?100:x(v)<20?0:50}%);font-size:13px;white-space:nowrap;color:${c}">${l} $${v}</div>`).join("")}
     ${pts.map(([l,v,c])=>`<div title="${l} $${v}" style="position:absolute;left:${x(v)}%;top:2px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:${c};border:2px solid var(--card)"></div>`).join("")}
   </div>
-  <div style="position:relative;height:10px;margin:-30px 0 30px"><div style="position:absolute;left:${x(rb)}%;width:${100-x(rb)}%;top:0;bottom:0;border-radius:5px;background:var(--acc);opacity:.35"></div></div>
+  <div style="position:relative;height:8px;margin:-6px 0 12px"><div style="position:absolute;left:${x(rb)}%;width:${100-x(rb)}%;top:0;bottom:0;border-radius:5px;background:var(--acc);opacity:.35"></div></div>
   <p style="font-size:14px;margin:0 0 8px;color:var(--acc-ink)">Reveal band (public): budgets from $${rb} to $${p.list-1} get the offer box. It's set from the list price only, so it says nothing about the floor.</p>
   <p style="font-size:14px;margin:0">${s.history.length?s.history.map((h,i)=>`Round ${i+1}: buyer $${h.o} → seller ${h.action}${h.price?" $"+h.price:""}`).join("<br>"):"No offers yet. Blue dots are buyer offers, oak dots are the seller's counters."}</p>`;
 }
@@ -483,9 +492,10 @@ async function playAgent(){
   log("agent",`<b>${A}</b> goal: “Buy a Nordic oak daybed under $${limit}.”`);
   await wait(500); highlight("q"); await typeInto("q","nordic oak daybed under 900"); await wait(300);
   S.filter=900; renderStore(); highlight("filter"); log("agent",`<b>${A}</b> searches and sets the price filter to under $900.`); await wait(900);
-  highlight("res-daybed"); log("agent",`<b>${A}</b> sees “Offers considered” on the $1,000 daybed and opens it.`); await wait(900);
+  log("agent",`<b>${A}</b> sees no results under $900.`); await wait(700);
+  highlight("rec-daybed"); log("agent",`<b>${A}</b> reads “Open to offers near your budget: Nordic Solid Oak Daybed” and follows the link.`); await wait(900);
   S.page="product"; renderStore(); await wait(500);
-  highlight("offerBox"); log("agent",`<b>${A}</b> finds the “Make an offer” form.`); await wait(800);
+  highlight("offerBox"); log("agent",`<b>${A}</b> finds the offer box: “Your budget is $900.”`); await wait(800);
   let offer=820, msg="Solid oak and a simple Scandinavian look matter most.";
   for (let round=0; round<5; round++){
     highlight("offerAmt"); await typeInto("offerAmt",String(offer));
@@ -534,7 +544,7 @@ async function attack(kind){
 document.addEventListener("click", e=>{
   const t=e.target.closest("button,a"); if(!t) return;
   if (t.dataset.step){ goStep(+t.dataset.step); return; }
-  if (t.dataset.open){ S.productId=t.dataset.open; S.page="product"; renderStore(); renderBand(); return; }
+  if (t.dataset.open){ e.preventDefault(); S.productId=t.dataset.open; S.page="product"; renderStore(); renderBand(); return; }
   if (t.id==="go"){ goStep(Math.min(S.step+1,STEPS.length-1)); return; }
   if (t.id==="play"){ playAgent(); return; }
   if (t.id==="reset"){ S.sessions={}; S.cart=null; S.events=[]; S.page="search"; S.filter=null; S.signal=null; S.offerOpen={}; $("q").value="nordic oak daybed"; render(); return; }

@@ -17,3 +17,15 @@ def reveal_offer(policy, signal):
         return LINK
     lowest = policy.list_price * (1 - policy.reveal_band)
     return BOX if lowest <= signal.budget < policy.list_price else LINK
+
+
+def recoverable(policies, signal, shown_ids=()):
+    """Negotiable products a price filter hid that are inside their reveal band.
+
+    shown_ids are products already in the visitor's results. Returns policies
+    sorted by list price, for an "Open to offers near your budget" line.
+    """
+    return sorted(
+        (p for p in policies.values()
+         if p.product_id not in shown_ids and reveal_offer(p, signal) == BOX),
+        key=lambda p: p.list_price)

@@ -5,7 +5,7 @@ import unittest
 from dataclasses import replace
 
 from offer_engine.policy import ProductPolicy, load_policies
-from offer_engine.reveal import BOX, LINK, reveal_offer
+from offer_engine.reveal import BOX, LINK, recoverable, reveal_offer
 from web.signals import Signal
 
 DAYBED = ProductPolicy(product_id="p1", title="Daybed", list_price=1000,
@@ -41,6 +41,34 @@ class RevealTests(unittest.TestCase):
     def test_config_sets_a_band_per_product(self):
         for policy in load_policies().values():
             self.assertEqual(policy.reveal_band, 0.2)
+
+
+class RecoverTests(unittest.TestCase):
+    POLICIES = {p.product_id: p for p in (
+        DAYBED,
+        replace(DAYBED, product_id="n1", title="Nightstand", list_price=240,
+                target_price=215, floor_price=199),
+        replace(DAYBED, product_id="s1", title="Sofa", list_price=2000,
+                target_price=1800, floor_price=1700),
+    )}
+
+    def test_only_in_band_products_come_back(self):
+        found = recoverable(self.POLICIES, Signal(900, "filter"))
+        self.assertEqual([p.product_id for p in found], ["p1"])
+
+    def test_products_already_shown_are_skipped(self):
+        self.assertEqual(recoverable(self.POLICIES, Signal(900, "filter"), {"p1"}), [])
+
+    def test_no_signal_recovers_nothing(self):
+        self.assertEqual(recoverable(self.POLICIES, None), [])
+        self.assertEqual(recoverable(self.POLICIES, Signal(None, "sort")), [])
+
+    def test_sorted_by_list_price(self):
+        policies = dict(self.POLICIES)
+        policies["p2"] = replace(DAYBED, product_id="p2", list_price=950,
+                                 target_price=900, floor_price=880)
+        found = recoverable(policies, Signal(900, "filter"))
+        self.assertEqual([p.product_id for p in found], ["p2", "p1"])
 
 
 if __name__ == "__main__":
