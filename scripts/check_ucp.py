@@ -4,7 +4,7 @@ import requests
 from dotenv import load_dotenv
 from pathlib import Path
 
-load_dotenv(Path(__file__).with_name(".env"))
+load_dotenv(Path(__file__).parent.parent / ".env")
 
 SHOP = os.environ["SHOPIFY_SHOP"]
 STORE_URL = f"https://{SHOP}.myshopify.com"

@@ -67,7 +67,7 @@ async def negotiate(tool, args, product, context, limit):
     if opened["list_price"] != product["list_price"]:
         raise RuntimeError(
             f"Seller's list price ${opened['list_price']} differs from Shopify's "
-            f"${product['list_price']}. Update RETAIL_PRICE in seller_rules.py.")
+            f"${product['list_price']}. Update list_price in config/policies.json.")
 
     session_id, offers_left, history = opened["session_id"], opened["max_offers"], []
     while True:
@@ -106,7 +106,7 @@ async def run(args):
     print(f"\nPRODUCT: {product['title']} (${product['list_price']:.0f})")
 
     server = StdioServerParameters(
-        command=sys.executable, args=[str(HERE / "negotiation_server.py")],
+        command=sys.executable, args=["-m", "channels.mcp_server"], cwd=str(HERE),
         env={**os.environ, "SELLER_MODE": args.seller, "LIVE": "1" if args.live else "0"},
     )
     async with stdio_client(server) as (read, write):
