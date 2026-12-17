@@ -1,5 +1,5 @@
 anthropic>=2.20
-mcp>=1.30
+mcp>=1.30,<2
 pydantic>=2.14
 python-dotenv>=1.2
 requests>=2.34
