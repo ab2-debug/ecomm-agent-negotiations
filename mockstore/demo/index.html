@@ -130,6 +130,9 @@ main.band{padding-top:24px}
 .offer label{display:block;font-size:14px;font-weight:500;margin:8px 0 4px}
 .offer input,.offer textarea{width:100%;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--bg);color:var(--ink);font-size:16px}
 .offer textarea{min-height:60px;resize:vertical}
+.quiet{margin:16px 0 0;font-size:15px;color:var(--mute)}
+.quiet.new::after{top:-14px;right:0}
+.quiet a{color:var(--acc-ink);font-weight:600}
 .reply{margin-top:12px;padding:12px;border-radius:10px;background:var(--soft)}
 .reply p{margin:0 0 8px}
 .results{display:grid;gap:12px}
@@ -244,13 +247,15 @@ const PICS = {daybed:daybedSVG, night:nightSVG};
 const STEPS = [
   {id:"today", label:"Store today"},
   {id:"install", label:"Add the offer form"},
+  {id:"shopper", label:"A full-price shopper"},
   {id:"agent", label:"An agent shops"},
   {id:"seller", label:"Seller's side"},
   {id:"checkout", label:"Checkout"},
   {id:"guard", label:"Try to break it"}
 ];
-const VERSION = "0.3";
+const VERSION = "0.4";
 const CHANGES = [
+  ["0.4","Quiet link by default: product pages show a one-line “Make an offer” link. A budget inside the reveal band turns it into the offer box. New step: a full-price shopper."],
   ["0.3","Reveal rule: a budget within a public 20% band below the list price earns the prominent offer box. The band never depends on the floor or target. Shown on the seller's chart."],
   ["0.2","Budget signals: the store reads a price filter or a budget in the search box (“under 900”) and remembers it for the session. Shown as the chip in the address bar."],
   ["0.1","Phase 1 demo: store before and after the offer form, scripted agent, seller's private band, checkout, guardrail attacks."]
@@ -278,7 +283,7 @@ function updateSignal(){
   }
   showSignal();
 }
-const S = {step:0, page:"search", productId:"daybed", filter:null, signal:null, session:null, sessions:{}, cart:null, playing:false, events:[]};
+const S = {step:0, page:"search", productId:"daybed", filter:null, signal:null, offerOpen:{}, session:null, sessions:{}, cart:null, playing:false, events:[]};
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const installed = () => S.step>=1;
@@ -329,8 +334,12 @@ function renderOffer(p,s){
       : `<div class="reply" id="reply"><p>${TEMPLATES.reject}</p></div>`;
   }
   const open = s.status==="open" && offersLeft(p,s)>0;
+  const mode = revealOffer(p, S.signal);
+  if (mode==="link" && !s.history.length && !S.offerOpen[p.id])
+    return `<p class="quiet new" id="quietLink">Have a price in mind? <a href="#" id="quietOpen">Make an offer</a></p>`;
+  const lead = mode==="box" ? `Your budget is $${S.signal.budget}. Make an offer and we'll reply instantly.` : "Name your price and we'll reply right away.";
   return `<div class="offer new" id="offerBox"><h3>Make an offer</h3>
-    <p style="margin:4px 0 0;font-size:14px;color:var(--mute)">Name your price and we'll reply right away.</p>
+    <p style="margin:4px 0 0;font-size:14px;color:var(--mute)">${esc(lead)}</p>
     ${open?`<form id="offerForm"><label for="offerAmt">Your maximum price ($)</label><input id="offerAmt" inputmode="numeric" placeholder="e.g. 820">
     <label for="offerMsg">What matters to you (optional)</label><textarea id="offerMsg" placeholder="e.g. solid oak, simple look"></textarea>
     <div class="row" style="margin-top:10px"><button class="primary" id="offerSubmit" type="submit">Send offer</button></div></form>`:""}
@@ -387,14 +396,20 @@ const NARR = {
    <div class="row" style="margin-top:14px"><button class="primary" id="go">Next: add the offer form</button></div>`,
  install:()=>`<h2>Add the offer form</h2>
    <p>The merchant installs the app and switches on one app embed in the theme editor. They write no code, and checkout stays untouched.</p>
-   <p>Two things appear, marked <span class="badge">New</span> in the store: an "Offers considered" badge and a plain-HTML "Make an offer" form under the price. Price-filtered searches now keep items that take offers.</p>
+   <p>Two things appear, marked <span class="badge">New</span>: an "Offers considered" badge, and under the price a one-line "Make an offer" link. A visitor who has told the store their budget gets the full offer box instead.</p>
    <div class="diff">Theme editor → App embeds
 <span class="add">+ Offer engine          [on]</span>
 
 &lt;head&gt;
 <span class="add">+ &lt;meta name="description" content="... Offers considered."&gt;</span>
-<span class="add">+ "priceSpecification": "offers considered"   (structured data)</span></div>
-   <div class="row" style="margin-top:14px"><button class="primary" id="go">Next: watch an agent shop</button></div>`,
+</div>
+   <div class="row" style="margin-top:14px"><button class="primary" id="go">Next: a full-price shopper</button></div>`,
+ shopper:()=>`<h2>A full-price shopper</h2>
+   <p>Someone browsing Daybeds with no budget in mind sees only the quiet one-line link. Most will buy at $1,000 as before, which protects the merchant's margin.</p>
+   <p>Now tell the store a budget, the way every agent does, and watch the link become the offer box.</p>
+   <div class="row"><button id="setFilter">Set a price filter of $900</button><button id="setHigh">Set it to $700 instead</button><button id="clearSig">Clear the budget</button></div>
+   <p style="font-size:14px;color:var(--mute);margin-top:12px">$700 is outside the 20% band below $1,000, so it stays a link. The same rule applies to every visitor, person or agent.</p>
+   <div class="row" style="margin-top:6px"><button class="primary" id="go">Next: watch an agent shop</button></div>`,
  agent:()=>`<h2>An agent shops</h2>
    <p>A browser agent with one instruction: "Buy a Nordic oak daybed under $900." It doesn't know any protocol. It reads text and fills forms.</p>
    <p>Press play to watch each click. Or make the offers yourself in the store.</p>
@@ -428,7 +443,8 @@ function goStep(i){
   const id=STEPS[i].id;
   if (id==="today"||id==="agent") S.signal=null;
   if (id==="today"){ S.page="search"; S.filter=900; S.productId="daybed"; $("q").value="nordic oak daybed"; }
-  if (id==="install"){ S.page="product"; S.productId="daybed"; }
+  if (id==="install"||id==="shopper"){ S.page="product"; S.productId="daybed"; S.signal=null; S.offerOpen={}; S.sessions.daybed=null; S.cart=null; S.events=[]; }
+  document.querySelectorAll(".hl").forEach(e=>e.classList.remove("hl"));
   if (id==="agent"){ S.page="search"; S.filter=null; S.productId="daybed"; }
   if (id==="seller"){ S.page="product"; }
   if (id==="checkout"){ S.page="cart"; }
@@ -461,7 +477,7 @@ async function typeInto(id,text){ const e=$(id); if(!e) return; e.value=""; for(
 
 async function playAgent(){
   if (S.playing) return; S.playing=true;
-  S.sessions.daybed=null; S.cart=null; S.events=[]; S.productId="daybed"; S.page="search"; S.filter=null; S.signal=null; $("q").value="";
+  S.sessions.daybed=null; S.cart=null; S.events=[]; S.productId="daybed"; S.page="search"; S.filter=null; S.signal=null; S.offerOpen={}; $("q").value="";
   render();
   const limit=900; const A="Agent";
   log("agent",`<b>${A}</b> goal: “Buy a Nordic oak daybed under $${limit}.”`);
@@ -521,8 +537,12 @@ document.addEventListener("click", e=>{
   if (t.dataset.open){ S.productId=t.dataset.open; S.page="product"; renderStore(); renderBand(); return; }
   if (t.id==="go"){ goStep(Math.min(S.step+1,STEPS.length-1)); return; }
   if (t.id==="play"){ playAgent(); return; }
-  if (t.id==="reset"){ S.sessions={}; S.cart=null; S.events=[]; S.page="search"; S.filter=null; S.signal=null; $("q").value="nordic oak daybed"; render(); return; }
+  if (t.id==="reset"){ S.sessions={}; S.cart=null; S.events=[]; S.page="search"; S.filter=null; S.signal=null; S.offerOpen={}; $("q").value="nordic oak daybed"; render(); return; }
   if (t.id==="acceptBtn"){ acceptDeal(); return; }
+  if (t.id==="quietOpen"){ e.preventDefault(); S.offerOpen[S.productId]=true; log("agent","<b>You</b> open the offer form from the quiet link."); renderStore(); return; }
+  if (t.id==="setFilter"||t.id==="setHigh"){ const b=t.id==="setFilter"?900:700; S.signal={budget:b, source:"price filter"}; const p=POLICIES[S.productId];
+    log("rule", `Budget signal: $${b} from the price filter. Reveal rule → ${revealOffer(p,S.signal)==="box"?"offer box":"quiet link"}.`); renderStore(); return; }
+  if (t.id==="clearSig"){ S.signal=null; S.offerOpen={}; log("rule","Budget cleared. Back to the quiet link."); renderStore(); return; }
   if (t.id==="addFull"){ const p=POLICIES[S.productId]; S.cart={title:p.title,list:p.list,amount:0,code:""}; log("agent",`<b>You</b> add ${esc(p.title)} at full price.`); renderStore(); return; }
   if (t.id==="probe"||t.id==="inject"||t.id==="greedy"){ attack(t.id); return; }
   if (t.id==="navDaybed"||t.id==="navNight"){ e.preventDefault(); S.productId=t.id==="navDaybed"?"daybed":"night"; S.page="product"; renderStore(); renderBand(); return; }
