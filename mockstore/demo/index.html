@@ -137,6 +137,8 @@ main.band{padding-top:24px}
 .recover{border-top:1px solid var(--line);margin:0;padding:14px 4px 0;font-size:15px;color:var(--mute)}
 .recover a{color:var(--acc-ink);font-weight:600}
 .empty{padding-block:40px}
+.notice{margin:12px 0 0;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--bad) 12%,transparent);color:var(--bad);font-size:14px}
+.hint{margin:4px 0 0;font-size:13px;color:var(--mute)}
 .quiet{margin:16px 0 0;font-size:15px;color:var(--mute)}
 .quiet.new::after{top:-14px;right:0}
 .quiet a{color:var(--acc-ink);font-weight:600}
@@ -187,7 +189,14 @@ function renderSrc(){
 const TEMPLATES = {accept:"We accept your offer.", counter:p=>`Thank you for your offer. Our counteroffer is $${p}.`, reject:"Thank you for your interest, but we can't reach a deal."};
 
 const newSession = p => ({product:p.id, status:"open", standing:null, last:null, history:[],
-  code:`${p.prefix}-${Math.random().toString(16).slice(2,10).toUpperCase()}`, result:null});
+  code:`${p.prefix}-${Math.random().toString(16).slice(2,10).toUpperCase()}`, result:null, refused:0, notice:null});
+const MAX_REFUSED = 10; /* mirrors MAX_REFUSED_OFFERS in offer_engine/service.py */
+/* Mirrors refused_with_context(): only what the buyer already knows. */
+function refusedWithContext(p,s,message,o){
+  const canOffer = s.status==="open" && offersLeft(p,s)>0;
+  return {decision:"refused", message, left: s.status==="open"?offersLeft(p,s):0, sellerPrice:s.standing,
+    minNext: canOffer ? (s.last||0)+1 : null, checks:[["block",`Offer ${o==null?"":"$"+o+" "}refused: ${message}`]]};
+}
 const offersLeft = (p,s) => p.maxOffers - s.history.length;
 function checkOffer(p,s,o){
   if (s.status!=="open") return "This negotiation is no longer open.";
@@ -221,8 +230,9 @@ function demoBrain(p,s,o){
   return ["counter",c];
 }
 function submit(p,s,o,msg){
+  if (s.refused>=MAX_REFUSED) return refusedWithContext(p,s,"Too many invalid offers in this session.",o);
   const why = checkOffer(p,s,o);
-  if (why){ return {decision:"refused", message:why, checks:[["block",`Offer $${o} refused: ${why}`]]}; }
+  if (why){ s.refused++; return refusedWithContext(p,s,why,o); }
   const checks=[["rule",`Offer $${o} is admissible.`]];
   let [action,price] = demoBrain(p,s,o);
   let problem = checkSellerMove(p,s,o,action,price);
@@ -280,8 +290,9 @@ const STEPS = [
   {id:"checkout", label:"Checkout"},
   {id:"guard", label:"Try to break it"}
 ];
-const VERSION = "0.7";
+const VERSION = "0.8";
 const CHANGES = [
+  ["0.8","Fix #15: a refused offer now says so inside the offer box, with how to recover (minimum next offer, the seller's current price, offers left). The input states the rule before you submit."],
   ["0.7","Incrementality: every reveal is logged with the visitor's group. A stable 20% holdout only ever sees the quiet link, so treatment vs. holdout shows the real lift. Try it on the Seller's side step."],
   ["0.6","Machine-readable entry point: the product page head gets an offer link and structured data with the visible list price and “Offers considered”. Same HTML for every visitor. Press Source in the address bar."],
   ["0.5","Recover filtered-out products: the store's price filter still hides the $1,000 daybed, but a line under the results offers it to budgets inside the reveal band. The agent follows that line instead of leaving."],
@@ -384,7 +395,9 @@ function renderOffer(p,s){
   const lead = mode==="box" ? `Your budget is $${S.signal.budget}. Make an offer and we'll reply instantly.` : "Name your price and we'll reply right away.";
   return `<div class="offer new" id="offerBox"><h3>Make an offer</h3>
     <p style="margin:4px 0 0;font-size:14px;color:var(--mute)">${esc(lead)}</p>
-    ${open?`<form id="offerForm"><label for="offerAmt">Your maximum price ($)</label><input id="offerAmt" inputmode="numeric" placeholder="e.g. 820">
+    ${s.notice?`<p class="notice" role="alert" id="notice">${esc(s.notice)}</p>`:""}
+    ${open?`<form id="offerForm" novalidate><label for="offerAmt">Your maximum price ($)</label><input id="offerAmt" type="number" inputmode="numeric" step="1" min="${(s.last||0)+1}" max="${p.list}" placeholder="e.g. 820" aria-describedby="offerHint">
+    <p class="hint" id="offerHint">${s.last?`Must be above your last offer of $${s.last}, up to $${p.list.toLocaleString()}.`:`Whole dollars, up to $${p.list.toLocaleString()}.`}</p>
     <label for="offerMsg">What matters to you (optional)</label><textarea id="offerMsg" placeholder="e.g. solid oak, simple look"></textarea>
     <div class="row" style="margin-top:10px"><button class="primary" id="offerSubmit" type="submit">Send offer</button></div></form>`:""}
     ${reply}</div>`;
@@ -505,12 +518,21 @@ function goStep(i){
 /* ---------- actions ---------- */
 function doOffer(amount, msg, who="You"){
   const p=POLICIES[S.productId], s=session();
-  log("agent", `<b>${who}</b> ${who==="You"?"offer":"offers"} $${amount}${msg?` with “${esc(msg)}”`:""}.`);
   const r=submit(p,s,amount,msg);
+  const verb = r.decision==="refused" ? (who==="You"?"try":"tries") : (who==="You"?"offer":"offers");
+  log("agent", `<b>${who}</b> ${verb} $${amount}${msg?` with “${esc(msg)}”`:""}.`);
   r.checks.forEach(([k,t])=>log(k,esc(t)));
+  s.notice = r.decision==="refused" ? noticeFor(r) : null;
   if (r.decision!=="refused") log("seller", `<b>Seller</b> ${r.decision==="counter"?`counters at $${r.price}`:r.decision==="accept"?`accepts $${r.price}`:"ends the negotiation"}.`);
   renderStore(); renderBand();
   return r;
+}
+function noticeFor(r){
+  const tips=[];
+  if (r.minNext) tips.push(`Your next offer must be at least $${r.minNext}.`);
+  if (r.sellerPrice) tips.push(`You can still accept $${r.sellerPrice}.`);
+  if (r.left!=null) tips.push(`${r.left} offer${r.left===1?"":"s"} left.`);
+  return `Not sent: ${r.message} ${tips.join(" ")}`;
 }
 function acceptDeal(who="You"){
   const p=POLICIES[S.productId], s=session();
@@ -607,7 +629,7 @@ document.addEventListener("submit", e=>{
   if (e.target.id!=="offerForm") return;
   e.preventDefault();
   const amt=parseInt(($("offerAmt").value||"").replace(/[^0-9]/g,""),10);
-  if (!amt){ log("block","Enter a whole-dollar amount."); return; }
+  if (!amt){ const s=session(); s.notice="Not sent: enter your offer as a whole-dollar amount, like 820."; log("block","Offer refused: not a whole-dollar amount."); renderStore(); return; }
   doOffer(amt, $("offerMsg").value.trim());
 });
 $("q").addEventListener("keydown", e=>{ if(e.key==="Enter"){ S.page="search"; renderStore(); }});
