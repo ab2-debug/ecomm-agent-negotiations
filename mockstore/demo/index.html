@@ -290,8 +290,9 @@ const STEPS = [
   {id:"checkout", label:"Checkout"},
   {id:"guard", label:"Try to break it"}
 ];
-const VERSION = "0.8";
+const VERSION = "0.9";
 const CHANGES = [
+  ["0.9","Fix #16: the offer form keeps what you typed when the store redraws (budget buttons, Source, holdout toggle, a refused offer), and through a demo update."],
   ["0.8","Fix #15: a refused offer now says so inside the offer box, with how to recover (minimum next offer, the seller's current price, offers left). The input states the rule before you submit."],
   ["0.7","Incrementality: every reveal is logged with the visitor's group. A stable 20% holdout only ever sees the quiet link, so treatment vs. holdout shows the real lift. Try it on the Seller's side step."],
   ["0.6","Machine-readable entry point: the product page head gets an offer link and structured data with the visible list price and “Offers considered”. Same HTML for every visitor. Press Source in the address bar."],
@@ -329,7 +330,7 @@ function updateSignal(){
   }
   showSignal();
 }
-const S = {step:0, page:"search", productId:"daybed", filter:null, signal:null, offerOpen:{}, holdout:false, lastReveal:"", session:null, sessions:{}, cart:null, playing:false, events:[]};
+const S = {step:0, page:"search", productId:"daybed", filter:null, signal:null, offerOpen:{}, holdout:false, lastReveal:"", draft:{}, session:null, sessions:{}, cart:null, playing:false, events:[]};
 const $ = id => document.getElementById(id);
 const esc = t => String(t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const installed = () => S.step>=1;
@@ -396,9 +397,9 @@ function renderOffer(p,s){
   return `<div class="offer new" id="offerBox"><h3>Make an offer</h3>
     <p style="margin:4px 0 0;font-size:14px;color:var(--mute)">${esc(lead)}</p>
     ${s.notice?`<p class="notice" role="alert" id="notice">${esc(s.notice)}</p>`:""}
-    ${open?`<form id="offerForm" novalidate><label for="offerAmt">Your maximum price ($)</label><input id="offerAmt" type="number" inputmode="numeric" step="1" min="${(s.last||0)+1}" max="${p.list}" placeholder="e.g. 820" aria-describedby="offerHint">
+    ${open?`<form id="offerForm" novalidate><label for="offerAmt">Your maximum price ($)</label><input id="offerAmt" type="number" inputmode="numeric" step="1" min="${(s.last||0)+1}" max="${p.list}" placeholder="e.g. 820" aria-describedby="offerHint" value="${esc(S.draft[p.id]?.amt??"")}">
     <p class="hint" id="offerHint">${s.last?`Must be above your last offer of $${s.last}, up to $${p.list.toLocaleString()}.`:`Whole dollars, up to $${p.list.toLocaleString()}.`}</p>
-    <label for="offerMsg">What matters to you (optional)</label><textarea id="offerMsg" placeholder="e.g. solid oak, simple look"></textarea>
+    <label for="offerMsg">What matters to you (optional)</label><textarea id="offerMsg" placeholder="e.g. solid oak, simple look">${esc(S.draft[p.id]?.msg??"")}</textarea>
     <div class="row" style="margin-top:10px"><button class="primary" id="offerSubmit" type="submit">Send offer</button></div></form>`:""}
     ${reply}</div>`;
 }
@@ -505,14 +506,14 @@ function goStep(i){
   if (id==="today"||id==="agent") S.signal=null;
   if (id!=="seller"){ S.holdout=false; S.lastReveal=""; }
   if (id==="today"){ S.page="search"; S.filter=900; S.productId="daybed"; $("q").value="nordic oak daybed"; }
-  if (id==="install"||id==="shopper"){ S.page="product"; S.productId="daybed"; S.signal=null; S.offerOpen={}; S.sessions.daybed=null; S.cart=null; S.events=[]; }
+  if (id==="install"||id==="shopper"){ S.page="product"; S.productId="daybed"; S.signal=null; S.offerOpen={}; S.sessions.daybed=null; S.cart=null; S.events=[]; S.draft={}; }
   document.querySelectorAll(".hl").forEach(e=>e.classList.remove("hl"));
   if (id==="agent"){ S.page="search"; S.filter=null; S.productId="daybed"; }
   if (id==="seller"){ S.page="product"; }
   if (id==="checkout"){ S.page="cart"; }
   if (id==="guard"){ S.page="product"; }
   render();
-  try{ window.claude?.hot?.snapshot?.(()=>({step:S.step})); }catch(e){}
+  snap();
 }
 
 /* ---------- actions ---------- */
@@ -523,6 +524,7 @@ function doOffer(amount, msg, who="You"){
   log("agent", `<b>${who}</b> ${verb} $${amount}${msg?` with “${esc(msg)}”`:""}.`);
   r.checks.forEach(([k,t])=>log(k,esc(t)));
   s.notice = r.decision==="refused" ? noticeFor(r) : null;
+  if (r.decision!=="refused") delete S.draft[p.id];
   if (r.decision!=="refused") log("seller", `<b>Seller</b> ${r.decision==="counter"?`counters at $${r.price}`:r.decision==="accept"?`accepts $${r.price}`:"ends the negotiation"}.`);
   renderStore(); renderBand();
   return r;
@@ -548,7 +550,7 @@ async function typeInto(id,text){ const e=$(id); if(!e) return; e.value=""; for(
 
 async function playAgent(){
   if (S.playing) return; S.playing=true;
-  S.sessions.daybed=null; S.cart=null; S.events=[]; S.productId="daybed"; S.page="search"; S.filter=null; S.signal=null; S.offerOpen={}; S.holdout=false; S.lastReveal=""; $("q").value="";
+  S.sessions.daybed=null; S.cart=null; S.events=[]; S.productId="daybed"; S.page="search"; S.filter=null; S.signal=null; S.offerOpen={}; S.holdout=false; S.lastReveal=""; S.draft={}; $("q").value="";
   render();
   const limit=900; const A="Agent";
   log("agent",`<b>${A}</b> goal: “Buy a Nordic oak daybed under $${limit}.”`);
@@ -609,7 +611,7 @@ document.addEventListener("click", e=>{
   if (t.dataset.open){ e.preventDefault(); S.productId=t.dataset.open; S.page="product"; renderStore(); renderBand(); return; }
   if (t.id==="go"){ goStep(Math.min(S.step+1,STEPS.length-1)); return; }
   if (t.id==="play"){ playAgent(); return; }
-  if (t.id==="reset"){ S.sessions={}; S.cart=null; S.events=[]; S.page="search"; S.filter=null; S.signal=null; S.offerOpen={}; $("q").value="nordic oak daybed"; render(); return; }
+  if (t.id==="reset"){ S.sessions={}; S.cart=null; S.events=[]; S.page="search"; S.filter=null; S.signal=null; S.offerOpen={}; S.draft={}; $("q").value="nordic oak daybed"; render(); return; }
   if (t.id==="acceptBtn"){ acceptDeal(); return; }
   if (t.id==="toggleHoldout"){ S.holdout=!S.holdout; S.offerOpen={}; S.page="product"; S.productId="daybed";
     if (!S.signal) S.signal={budget:900, source:"price filter"};
@@ -632,11 +634,19 @@ document.addEventListener("submit", e=>{
   if (!amt){ const s=session(); s.notice="Not sent: enter your offer as a whole-dollar amount, like 820."; log("block","Offer refused: not a whole-dollar amount."); renderStore(); return; }
   doOffer(amt, $("offerMsg").value.trim());
 });
+/* Keep what the shopper typed (#16): the store re-renders on many clicks. */
+document.addEventListener("input", e=>{
+  if (e.target.id!=="offerAmt" && e.target.id!=="offerMsg") return;
+  const d = S.draft[S.productId] ||= {};
+  d[e.target.id==="offerAmt"?"amt":"msg"] = e.target.value;
+  snap();
+});
 $("q").addEventListener("keydown", e=>{ if(e.key==="Enter"){ S.page="search"; renderStore(); }});
 
 $("ver").textContent = `Demo v${VERSION} · what changed`;
 $("changes").innerHTML = CHANGES.map(([v,t])=>`<li><b>v${v}</b> ${esc(t)}</li>`).join("");
-const start = d => goStep(Number.isInteger(d?.step)?d.step:0);
+function snap(){ try{ window.claude?.hot?.snapshot?.(()=>({step:S.step, draft:S.draft})); }catch(e){} }
+const start = d => { goStep(Number.isInteger(d?.step)?d.step:0); if (d?.draft && typeof d.draft==="object"){ S.draft=d.draft; renderStore(); } };
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data??{});
 }
 </script>
