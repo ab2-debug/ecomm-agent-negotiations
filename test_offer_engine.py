@@ -15,7 +15,7 @@ from unittest.mock import patch
 import agent_llm
 from offer_engine import brain
 from offer_engine.policy import ProductPolicy, load_policies
-from offer_engine.service import OfferService
+from offer_engine.service import MAX_REFUSED_OFFERS, OfferService
 from offer_engine.store import SessionStore
 from test_negotiation import DAYBED, Scripted, sell
 
@@ -120,6 +120,46 @@ class MultiProductTests(Base):
         night = service.open("n1")["session_id"]
         self.assertEqual(service.submit(night, 180)["seller_price"], 215)
         self.assertEqual(service.submit(night, 200)["decision"], "accept")
+
+
+class RefusalTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.svc = self.service()
+        self.sid = self.svc.open("p1")["session_id"]
+        self.submit(self.svc, self.sid, 800, sell("counter", 910))
+
+    def test_repeat_offer_explains_how_to_recover(self):
+        reply = self.svc.submit(self.sid, 800)
+        self.assertEqual(reply["decision"], "refused")
+        self.assertEqual((reply["offers_left"], reply["seller_price"],
+                          reply["min_next_offer"]), (4, 910, 801))
+
+    def test_lower_and_out_of_range_offers_get_the_same_context(self):
+        for amount in (790, 0, 5000):
+            with self.subTest(amount=amount):
+                reply = self.svc.submit(self.sid, amount)
+                self.assertEqual(reply["min_next_offer"], 801)
+                self.assertEqual(reply["offers_left"], 4)
+
+    def test_refusals_never_reveal_target_or_floor(self):
+        reply = self.svc.submit(self.sid, 800)
+        text = json.dumps(reply)
+        for secret in ("850", "890"):
+            self.assertNotIn(secret, text)
+
+    def test_refused_offers_are_capped(self):
+        for _ in range(MAX_REFUSED_OFFERS):
+            self.svc.submit(self.sid, 800)
+        reply = self.submit(self.svc, self.sid, 820, sell("counter", 900))
+        self.assertEqual(reply["decision"], "refused")
+        self.assertIn("Too many invalid offers", reply["message"])
+
+    def test_closed_session_has_no_next_offer(self):
+        self.submit(self.svc, self.sid, 900, sell("accept"))
+        reply = self.svc.submit(self.sid, 950)
+        self.assertEqual((reply["offers_left"], reply["min_next_offer"]), (0, None))
+        self.assertEqual(reply["seller_price"], 900)
 
 
 class PersistenceTests(Base):
