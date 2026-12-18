@@ -30,7 +30,11 @@ def open_negotiation(product_id: str) -> str:
 
 @mcp.tool()
 def submit_offer(session_id: str, offer: int, message: str = "") -> str:
-    """Make an offer in whole dollars. The seller accepts, counters or rejects."""
+    """Make an offer in whole dollars. The seller accepts, counters or rejects.
+
+    A refused offer costs nothing and returns offers_left, seller_price and
+    min_next_offer so you can correct it.
+    """
     return json.dumps(service.submit(session_id, offer, message))
 
 

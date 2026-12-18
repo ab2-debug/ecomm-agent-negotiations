@@ -17,6 +17,7 @@ class Session:
     # Chosen once per session, so retrying finalize can never create two codes.
     discount_code: str = ""
     result: dict | None = None
+    refused_offers: int = 0  # invalid offers; they don't use up max_offers
 
     def __post_init__(self):
         if not self.discount_code:

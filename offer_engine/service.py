@@ -16,10 +16,23 @@ from offer_engine.session import Session
 from offer_engine.store import SessionStore
 
 DEFAULT_LOG = Path(__file__).parent.parent / "runs" / "seller_private.jsonl"
+MAX_REFUSED_OFFERS = 10  # per session; refused offers don't count against max_offers
 
 
 def refused(message):
     return {"decision": "refused", "message": message}
+
+
+def refused_with_context(policy, session, message):
+    """A refusal that tells the buyer how to recover. Everything here is
+    already known to the buyer: no target, no floor."""
+    can_offer = session.status == "open" and session.offers_left(policy) > 0
+    return {
+        **refused(message),
+        "offers_left": session.offers_left(policy) if session.status == "open" else 0,
+        "seller_price": session.standing_price,
+        "min_next_offer": (session.last_offer or 0) + 1 if can_offer else None,
+    }
 
 
 class OfferService:
@@ -71,8 +84,15 @@ class OfferService:
         session, policy = self._load(session_id)
         if not session or not policy:
             return refused("Negotiation session not found.")
+        if session.refused_offers >= MAX_REFUSED_OFFERS:
+            return refused_with_context(
+                policy, session, "Too many invalid offers in this session.")
         if problem := rules.check_offer(policy, session, offer):
-            return refused(problem)
+            session.refused_offers += 1
+            self.store.save(session)
+            self.log_private(session, {"event": "refused", "offer": offer,
+                                       "reason": problem})
+            return refused_with_context(policy, session, problem)
 
         try:
             action, price, reply, private = brain.seller_move(
